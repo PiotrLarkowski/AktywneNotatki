@@ -17,6 +17,7 @@ import kotlin.random.Random
 @Composable
 fun AddNoteScreen(
     availablePoints: List<Point>,
+    forceMode: String, // "LOCATION" lub "CALENDAR"
     onNoteAdded: (Note) -> Unit,
     onCancel: () -> Unit
 ) {
@@ -25,17 +26,16 @@ fun AddNoteScreen(
 
     var noteDate by remember { mutableStateOf("") }
     var noteTime by remember { mutableStateOf("") }
-    var selectedPointName by remember { mutableStateOf("Brak miejsca (Tylko czas)") }
+    var selectedPointName by remember {
+        mutableStateOf(if (forceMode == "LOCATION") "Wybierz miejsce" else "Brak miejsca (Tylko czas)")
+    }
 
     val context = LocalContext.current
     val calendar = Calendar.getInstance()
 
-    val isTimeModeActive = noteDate.isNotBlank() || noteTime.isNotBlank()
-    val isLocationModeActive = selectedPointName != "Brak miejsca (Tylko czas)"
-
-    // Warunek poprawności zapisu: Musi być tytuł ORAZ (wybrane miejsce LUB kompletna data i godzina)
     val isSaveEnabled = noteTitle.isNotBlank() && (
-            isLocationModeActive || (noteDate.isNotBlank() && noteTime.isNotBlank())
+            (forceMode == "LOCATION" && selectedPointName != "Wybierz miejsce") ||
+                    (forceMode == "CALENDAR" && noteDate.isNotBlank() && noteTime.isNotBlank())
             )
 
     val datePickerDialog = DatePickerDialog(
@@ -59,14 +59,12 @@ fun AddNoteScreen(
     )
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
+        modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = "📝 Dodaj Nowe Zadanie",
+            text = if (forceMode == "LOCATION") "📍 Nowa notatka do punktu" else "📅 Nowe zadanie kalendarzowe",
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.padding(bottom = 24.dp)
         )
@@ -79,97 +77,66 @@ fun AddNoteScreen(
         )
 
         Spacer(modifier = Modifier.height(16.dp))
-        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
-        Spacer(modifier = Modifier.height(16.dp))
 
-        // SEKCJA CZASOWA - Bezpieczne wywoływanie poprzez Box klikalny
-        Box(modifier = Modifier.fillMaxWidth()) {
-            OutlinedTextField(
-                value = noteDate,
-                onValueChange = {},
-                readOnly = true,
-                label = { Text(if (isLocationModeActive) "Niedostępne w trybie miejsca" else "Wybierz Datę") },
-                enabled = !isLocationModeActive,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (!isLocationModeActive) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clickable { datePickerDialog.show() }
+        if (forceMode == "CALENDAR") {
+            // EKRAN CZASOWY: Pokazuje tylko pola kalendarza i zegarka
+            Box(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = noteDate,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Wybierz Datę") },
+                    modifier = Modifier.fillMaxWidth()
                 )
+                Box(modifier = Modifier.matchParentSize().clickable { datePickerDialog.show() })
             }
-        }
 
-        Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-        Box(modifier = Modifier.fillMaxWidth()) {
-            OutlinedTextField(
-                value = noteTime,
-                onValueChange = {},
-                readOnly = true,
-                label = { Text(if (isLocationModeActive) "Niedostępne w trybie miejsca" else "Wybierz Godzinę") },
-                enabled = !isLocationModeActive,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (!isLocationModeActive) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clickable { timePickerDialog.show() }
+            Box(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = noteTime,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Wybierz Godzinę") },
+                    modifier = Modifier.fillMaxWidth()
                 )
+                Box(modifier = Modifier.matchParentSize().clickable { timePickerDialog.show() })
             }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("LUB", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // SEKCJA LOKALIZACYJNA
-        ExposedDropdownMenuBox(
-            expanded = expanded && !isTimeModeActive,
-            onExpandedChange = { if (!isTimeModeActive) expanded = !expanded }
-        ) {
-            OutlinedTextField(
-                value = selectedPointName,
-                onValueChange = {},
-                readOnly = true,
-                enabled = !isTimeModeActive,
-                label = { Text(if (isTimeModeActive) "Niedostępne w trybie czasu" else "Przypisz do miejsca") },
-                trailingIcon = { if (!isTimeModeActive) ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                modifier = Modifier.fillMaxWidth().menuAnchor()
-            )
-            ExposedDropdownMenu(
-                expanded = expanded && !isTimeModeActive,
-                onDismissRequest = { expanded = false }
+        } else {
+            // EKRAN LOKALIZACYJNY: Pokazuje wyłącznie listę wyboru punktu GPS
+            ExposedDropdownMenuBox(
+                expanded = expanded,
+                onExpandedChange = { expanded = !expanded }
             ) {
-                DropdownMenuItem(
-                    text = { Text("Brak miejsca (Tylko czas)") },
-                    onClick = {
-                        selectedPointName = "Brak miejsca (Tylko czas)"
-                        expanded = false
-                    }
+                OutlinedTextField(
+                    value = selectedPointName,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Przypisz do miejsca") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                    modifier = Modifier.fillMaxWidth().menuAnchor()
                 )
-                availablePoints.forEach { point ->
-                    DropdownMenuItem(
-                        text = { Text(point.name) },
-                        onClick = {
-                            selectedPointName = point.name
-                            noteDate = ""
-                            noteTime = ""
-                            expanded = false
-                        }
-                    )
+                ExposedDropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false }
+                ) {
+                    availablePoints.forEach { point ->
+                        DropdownMenuItem(
+                            text = { Text(point.name) },
+                            onClick = {
+                                selectedPointName = point.name
+                                expanded = false
+                            }
+                        )
+                    }
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(32.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             TextButton(onClick = onCancel) { Text("Anuluj") }
             Button(
                 onClick = {
@@ -186,7 +153,7 @@ fun AddNoteScreen(
                         )
                     }
                 },
-                enabled = isSaveEnabled // Blokada przycisku dopóki warunki nie są spełnione
+                enabled = isSaveEnabled
             ) { Text("Zapisz Zadanie") }
         }
     }

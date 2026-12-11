@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,6 +19,9 @@ fun NotesScreen(
     notes: List<Note>,
     liveLatitude: String,
     liveLongitude: String,
+    showAddButton: Boolean,
+    screenTitle: String, // Tytuł aktualnej podstrony
+    onBackClick: () -> Unit, // Akcja kliknięcia dolnego powrotu
     onToggle: (Int) -> Unit,
     onDeleteNote: (Note) -> Unit,
     onAddClick: () -> Unit,
@@ -58,7 +62,6 @@ fun NotesScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Powtarzalność:")
-                        // Dynamicznie wypisujemy stan powtarzalności z modelu
                         Text(text = activeNoteForMenu!!.repeatMode, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
                     }
                     Spacer(modifier = Modifier.height(24.dp))
@@ -93,9 +96,16 @@ fun NotesScreen(
         )
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        // DUŻY TYTUŁ PODSTRONY NA SAMEJ GÓRZE EKRANU
+        Text(
+            text = screenTitle,
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(bottom = 12.dp, start = 8.dp)
+        )
+
         Card(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
@@ -106,13 +116,14 @@ fun NotesScreen(
             }
         }
 
-        HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
-        LazyColumn(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
+        // PRZEWIJANA LISTA NOTATEK
+        LazyColumn(modifier = Modifier.weight(1f)) {
             if (notes.isEmpty()) {
                 item {
                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
-                        Text("Brak notatek. Dodaj pierwszą!")
+                        Text("Brak notatek.")
                     }
                 }
             } else {
@@ -129,7 +140,6 @@ fun NotesScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    // DODANY ZNACOK ODŚWIEŻANIA DLA POWTARZALNYCH NOTATEK
                                     if (note.repeatMode != "NIE") {
                                         Text("🔄 ", style = MaterialTheme.typography.bodyLarge)
                                     }
@@ -168,14 +178,35 @@ fun NotesScreen(
                     }
                 }
             }
+        }
 
-            item { HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant) }
-            item {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // DOLNA SEKCJA NAWIGACYJNA PODSTRONY
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+// Przycisk powrotu do Menu Głównego (Po lewej stronie na dole)
+                Button(
+                    onClick = onBackClick,
+                    modifier = Modifier.size(64.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("↩️", style = MaterialTheme.typography.headlineMedium)
+                    }
+                }
+// Warunkowy zielony przycisk plusa (Po prawej stronie na dole)
+                if (showAddButton) {
                     Card(
                         modifier = Modifier.size(64.dp).clickable { onAddClick() },
                         colors = CardDefaults.cardColors(containerColor = Color.White),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Canvas(modifier = Modifier.size(24.dp)) {
@@ -185,6 +216,9 @@ fun NotesScreen(
                             }
                         }
                     }
+                } else {
+// Puste miejsce zachowujące symetrię, gdy plus jest ukryty
+                    Spacer(modifier = Modifier.size(64.dp))
                 }
             }
         }

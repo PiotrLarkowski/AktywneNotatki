@@ -1,6 +1,7 @@
 package com.example.aktywnenotatki
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -9,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,7 +20,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
@@ -30,8 +31,7 @@ class MainActivity : ComponentActivity() {
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        if (permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+        if (permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
             appLocationManager.startLocationUpdates()
             initWorkManager()
         }
@@ -48,7 +48,6 @@ class MainActivity : ComponentActivity() {
             longitudeState.value = String.format("%.6f", lng)
         }
 
-        // Sprawdzamy i inteligentnie uruchamiamy uprawnienia
         checkAndRequestPermissions()
 
         setContent {
@@ -64,25 +63,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun checkAndRequestPermissions() {
-        val permissionsToRequest = mutableListOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-
-        // Sprawdzamy, które uprawnienia NIE zostały jeszcze przyznane
-        val missingPermissions = permissionsToRequest.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }
-
+        val permissionsToRequest = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) { permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS) }
+        val missingPermissions = permissionsToRequest.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (missingPermissions.isNotEmpty()) {
-            // Jeśli czegoś brakuje (np. pierwszy start), pokazujemy okienko systemowe
             requestPermissionLauncher.launch(missingPermissions.toTypedArray())
         } else {
-            // INTELIGENTNY START: Jeśli użytkownik już kiedyś kliknął "Zezwól",
-            // aplikacja bezgłośnie i natychmiast uruchamia GPS oraz tło!
             appLocationManager.startLocationUpdates()
             initWorkManager()
         }
@@ -95,137 +81,195 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             appLocationManager.startLocationUpdates()
+            stopService(Intent(this, LocationService::class.java))
         }
     }
 
     override fun onPause() {
         super.onPause()
         appLocationManager.stopLocationUpdates()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            val serviceIntent = Intent(this, LocationService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainNavigationWrapper(liveLat: String, liveLng: String) {
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
-
-    var currentScreen by remember { mutableStateOf("notes") }
+    var currentScreen by remember { mutableStateOf("menu") }
     var selectedNoteIndexForRepeat by remember { mutableStateOf(-1) }
 
     val samplePoints = GlobalAppData.savedPoints
     val sampleNotes = GlobalAppData.savedNotes
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            ModalDrawerSheet {
-                Text(text = "Aktywne Notatki", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
-                HorizontalDivider()
-                NavigationDrawerItem(
-                    label = { Text("📝 Notatki") },
-                    selected = currentScreen == "notes" || currentScreen == "add_note" || currentScreen == "repeat_settings",
-                    onClick = { currentScreen = "notes"; scope.launch { drawerState.close() } }
-                )
-                NavigationDrawerItem(
-                    label = { Text("📍 Punkty") },
-                    selected = currentScreen == "points" || currentScreen == "add_point",
-                    onClick = { currentScreen = "points"; scope.launch { drawerState.close() } }
-                )
-                NavigationDrawerItem(
-                    label = { Text("📄 Plik bazy (.txt)") },
-                    selected = currentScreen == "file_view",
-                    onClick = { currentScreen = "file_view"; scope.launch { drawerState.close() } }
-                )
-            }
-        }
-    ) {
-        Scaffold(
-            topBar = {
-                if (currentScreen == "notes" || currentScreen == "points" || currentScreen == "file_view") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) { Text("☰", style = MaterialTheme.typography.titleLarge) }
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text(
-                            text = when(currentScreen) {
-                                "notes" -> "Moje Notatki"
-                                "points" -> "Zapisane Punkty"
-                                else -> "Baza danych TXT"
-                            },
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                    }
+    // USUNĘLIŚMY GÓRNY PASEK TOPAPPBAR - EKRANY SĄ TERAZ CZYSTE I PEŁNOEKRANOWE
+    Scaffold { innerPadding ->
+        Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+            when (currentScreen) {
+                "menu" -> {
+                    MainMenu(
+                        onNavigate = { currentScreen = it },
+                        onMinimize = {
+                            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                                addCategory(Intent.CATEGORY_HOME)
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                            context.startActivity(homeIntent)
+                        }
+                    )
                 }
-            }
-        ) { innerPadding ->
-            Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-                when (currentScreen) {
-                    "notes" -> {
-                        NotesScreen(
-                            notes = sampleNotes,
-                            liveLatitude = liveLat,
-                            liveLongitude = liveLng,
-                            onToggle = { index ->
-                                sampleNotes[index] = sampleNotes[index].copy(isActive = !sampleNotes[index].isActive)
+                "todo_list" -> {
+                    NotesScreen(
+                        notes = sampleNotes,
+                        liveLatitude = liveLat,
+                        liveLongitude = liveLng,
+                        showAddButton = false,
+                        screenTitle = "📋 TO DO LIST", // Przekazujemy tytuł podstrony
+                        onBackClick = { currentScreen = "menu" }, // Przycisk dolnego powrotu
+                        onToggle = { index ->
+                            sampleNotes[index] = sampleNotes[index].copy(isActive = !sampleNotes[index].isActive)
+                            GlobalAppData.saveDataToTxt(context)
+                        },
+                        onDeleteNote = { sampleNotes.remove(it); GlobalAppData.saveDataToTxt(context) },
+                        onAddClick = {},
+                        onConfigureRepeat = { index ->
+                            selectedNoteIndexForRepeat = index
+                            currentScreen = "repeat_settings"
+                        }
+                    )
+                }
+                "location_notes" -> {
+                    val locationNotes = sampleNotes.filter { it.pointName != "Brak miejsca (Tylko czas)" }
+                    NotesScreen(
+                        notes = locationNotes,
+                        liveLatitude = liveLat,
+                        liveLongitude = liveLng,
+                        showAddButton = true,
+                        screenTitle = "📍 Notatki do punktu",
+                        onBackClick = { currentScreen = "menu" },
+                        onToggle = { index ->
+                            val realIndex = sampleNotes.indexOf(locationNotes[index])
+                            if (realIndex != -1) {
+                                sampleNotes[realIndex] = sampleNotes[realIndex].copy(isActive = !sampleNotes[realIndex].isActive)
                                 GlobalAppData.saveDataToTxt(context)
-                            },
-                            onDeleteNote = { sampleNotes.remove(it); GlobalAppData.saveDataToTxt(context) },
-                            onAddClick = { currentScreen = "add_note" },
-                            onConfigureRepeat = { index ->
-                                selectedNoteIndexForRepeat = index
+                            }
+                        },
+                        onDeleteNote = { sampleNotes.remove(it); GlobalAppData.saveDataToTxt(context) },
+                        onAddClick = { currentScreen = "add_note_location" },
+                        onConfigureRepeat = {}
+                    )
+                }
+                "calendar_notes" -> {
+                    val calendarNotes = sampleNotes.filter { it.pointName == "Brak miejsca (Tylko czas)" }
+                    NotesScreen(
+                        notes = calendarNotes,
+                        liveLatitude = liveLat,
+                        liveLongitude = liveLng,
+                        showAddButton = true,
+                        screenTitle = "📅 Notatki do kalendarza",
+                        onBackClick = { currentScreen = "menu" },
+                        onToggle = { index ->
+                            val realIndex = sampleNotes.indexOf(calendarNotes[index])
+                            if (realIndex != -1) {
+                                sampleNotes[realIndex] = sampleNotes[realIndex].copy(isActive = !sampleNotes[realIndex].isActive)
+                                GlobalAppData.saveDataToTxt(context)
+                            }
+                        },
+                        onDeleteNote = { sampleNotes.remove(it); GlobalAppData.saveDataToTxt(context) },
+                        onAddClick = { currentScreen = "add_note_calendar" },
+                        onConfigureRepeat = { index ->
+                            val realIndex = sampleNotes.indexOf(calendarNotes[index])
+                            if (realIndex != -1) {
+                                selectedNoteIndexForRepeat = realIndex
                                 currentScreen = "repeat_settings"
                             }
-                        )
-                    }
-                    "points" -> {
-                        PointsScreen(
-                            points = samplePoints,
-                            notes = sampleNotes,
-                            onDeletePoint = { samplePoints.remove(it); GlobalAppData.saveDataToTxt(context) },
-                            onAddClick = { currentScreen = "add_point" }
-                        )
-                    }
-                    "add_note" -> {
-                        AddNoteScreen(
-                            availablePoints = samplePoints,
-                            onNoteAdded = { newNote ->
-                                sampleNotes.add(newNote)
-                                if (newNote.date.isNotBlank() && newNote.time.isNotBlank()) {
-                                    NotificationHelper(context).scheduleAlarm(newNote.title, newNote.date, newNote.time)
-                                }
-                                GlobalAppData.saveDataToTxt(context)
-                                currentScreen = "notes"
-                            },
-                            onCancel = { currentScreen = "notes" }
-                        )
-                    }
-                    "add_point" -> {
-                        AddPointScreen(onPointAdded = { samplePoints.add(it); GlobalAppData.saveDataToTxt(context); currentScreen = "points" }, onCancel = { currentScreen = "points" })
-                    }
-                    "repeat_settings" -> {
-                        val currentNote = sampleNotes.getOrNull(selectedNoteIndexForRepeat)
-                        RepeatSettingsScreen(
-                            initialOption = currentNote?.repeatMode ?: "NIE",
-                            onBackWithOption = { chosenRepeat ->
-                                if (selectedNoteIndexForRepeat != -1) {
-                                    sampleNotes[selectedNoteIndexForRepeat] = sampleNotes[selectedNoteIndexForRepeat].copy(repeatMode = chosenRepeat)
-                                    GlobalAppData.saveDataToTxt(context)
-                                }
-                                currentScreen = "notes"
-                            }
-                        )
-                    }
-                    "file_view" -> {
-                        FileViewScreen()
-                    }
+                        }
+                    )
                 }
+                "add_note_location" -> {
+                    AddNoteScreen(
+                        availablePoints = samplePoints,
+                        forceMode = "LOCATION",
+                        onNoteAdded = { newNote ->
+                            sampleNotes.add(newNote)
+                            GlobalAppData.saveDataToTxt(context)
+                            currentScreen = "location_notes"
+                        },
+                        onCancel = { currentScreen = "location_notes" }
+                    )
+                }
+                "add_note_calendar" -> {
+                    AddNoteScreen(
+                        availablePoints = samplePoints,
+                        forceMode = "CALENDAR",
+                        onNoteAdded = { newNote ->
+                            sampleNotes.add(newNote)
+                            NotificationHelper(context).scheduleAlarm(newNote.title, newNote.date, newNote.time)
+                            GlobalAppData.saveDataToTxt(context)
+                            currentScreen = "calendar_notes"
+                        },
+                        onCancel = { currentScreen = "calendar_notes" }
+                    )
+                }
+                "repeat_settings" -> {
+                    val currentNote = sampleNotes.getOrNull(selectedNoteIndexForRepeat)
+                    RepeatSettingsScreen(
+                        initialOption = currentNote?.repeatMode ?: "NIE",
+                        onBackWithOption = { chosenRepeat ->
+                            if (selectedNoteIndexForRepeat != -1) {
+                                sampleNotes[selectedNoteIndexForRepeat] = sampleNotes[selectedNoteIndexForRepeat].copy(repeatMode = chosenRepeat)
+                                GlobalAppData.saveDataToTxt(context)
+                            }
+                            currentScreen = "notes"
+                        }
+                    )
+                }
+                "file_view" -> {
+                    FileViewScreen()
+                }
+            }
+        }
+    }
+}
+@Composable
+fun MainMenu(onNavigate: (String) -> Unit, onMinimize: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Spacer(modifier = Modifier.height(16.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(text = "🏠 Menu Główne", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(bottom = 24.dp))
+            Button(onClick = { onNavigate("todo_list") }, modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(12.dp)) {
+                Text("📋 TO DO LIST", style = MaterialTheme.typography.titleMedium)
+            }
+            Button(onClick = { onNavigate("location_notes") }, modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(12.dp)) {
+                Text("📍 Notatki do punktu", style = MaterialTheme.typography.titleMedium)
+            }
+            Button(onClick = { onNavigate("calendar_notes") }, modifier = Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(12.dp)) {
+                Text("📅 Notatki do kalendarza", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onMinimize, modifier = Modifier.size(64.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("↩️", style = MaterialTheme.typography.headlineMedium) }
+            }
+            Button(onClick = { onNavigate("file_view") }, modifier = Modifier.size(64.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("📄", style = MaterialTheme.typography.headlineMedium) }
             }
         }
     }
